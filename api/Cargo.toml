@@ -27,3 +27,4 @@ url = "2"
 http-body-util = "0.1"
 # `oneshot` sends one request to the router without opening a real socket.
 tower = { version = "0.5", features = ["util"] }
+wiremock = "0.6"
