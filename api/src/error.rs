@@ -38,6 +38,15 @@ impl ApiError {
     pub fn not_found(message: impl Into<String>) -> Self {
         ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", message)
     }
+
+    /// 405: the path exists but not with this HTTP method (e.g. POST /v1/health).
+    pub fn method_not_allowed(message: impl Into<String>) -> Self {
+        ApiError::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "METHOD_NOT_ALLOWED",
+            message,
+        )
+    }
 }
 
 impl IntoResponse for ApiError {
@@ -61,6 +70,13 @@ mod tests {
         assert_eq!(error.status, StatusCode::NOT_FOUND);
         assert_eq!(error.code, "NOT_FOUND");
         assert_eq!(error.message, "no such thing");
+    }
+
+    #[test]
+    fn method_not_allowed_has_status_and_code() {
+        let error = ApiError::method_not_allowed("use GET");
+        assert_eq!(error.status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(error.code, "METHOD_NOT_ALLOWED");
     }
 
     #[test]
