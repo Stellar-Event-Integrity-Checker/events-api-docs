@@ -5,6 +5,7 @@
 //! | `HOST`   | `0.0.0.0` | IP address to listen on         |
 //! | `PORT`   | `8080`    | TCP port to listen on           |
 //! | `REQUEST_TIMEOUT_SECS` | `60` | Longest a check may run before it is stopped |
+//! | `CORS_ALLOWED_ORIGINS` | none | Comma-separated origins allowed to call the API from a browser, or `*` |
 //! | `RPC_ALLOWLIST` | public testnet + mainnet RPCs (see [`DEFAULT_RPC_ALLOWLIST`]) | Comma-separated hosts `rpc_url` may point at |
 //!
 //! `0.0.0.0` means "every network interface", which is what a container
@@ -38,6 +39,10 @@ pub struct Config {
     pub rpc_allowlist: Vec<String>,
     /// How long one check may take before the client gets a 504.
     pub request_timeout: Duration,
+    /// Browser origins allowed to call the API (e.g. the web app). Empty
+    /// means no CORS headers: only same-origin pages and non-browser
+    /// clients can use the API. `["*"]` allows every origin.
+    pub cors_allowed_origins: Vec<String>,
 }
 
 impl Config {
@@ -87,6 +92,9 @@ impl Config {
             bind_addr: SocketAddr::new(host, port),
             rpc_allowlist,
             request_timeout: Duration::from_secs(timeout_secs),
+            cors_allowed_origins: lookup("CORS_ALLOWED_ORIGINS")
+                .map(|text| split_list(&text))
+                .unwrap_or_default(),
         })
     }
 }
@@ -186,5 +194,22 @@ mod tests {
     fn zero_or_bad_timeout_is_an_error() {
         assert!(Config::from_lookup(vars(&[("REQUEST_TIMEOUT_SECS", "0")])).is_err());
         assert!(Config::from_lookup(vars(&[("REQUEST_TIMEOUT_SECS", "soon")])).is_err());
+    }
+
+    #[test]
+    fn cors_is_off_by_default_and_reads_a_list() {
+        assert!(Config::from_lookup(vars(&[]))
+            .unwrap()
+            .cors_allowed_origins
+            .is_empty());
+        let config = Config::from_lookup(vars(&[(
+            "CORS_ALLOWED_ORIGINS",
+            "https://events-web.example, http://localhost:5173",
+        )]))
+        .unwrap();
+        assert_eq!(
+            config.cors_allowed_origins,
+            vec!["https://events-web.example", "http://localhost:5173"]
+        );
     }
 }

@@ -19,9 +19,11 @@ pub mod validate;
 
 use std::sync::Arc;
 
-use axum::http::{Method, Uri};
+use axum::http::{HeaderValue, Method, Uri};
 use axum::routing::{get, post};
 use axum::Router;
+
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
 use crate::config::Config;
 use crate::error::ApiError;
@@ -48,12 +50,37 @@ impl AppState {
 
 /// Build the application router with every route the service offers.
 pub fn app(state: AppState) -> Router {
-    Router::new()
+    let cors = cors_layer(&state.config.cors_allowed_origins);
+    let router = Router::new()
         .route("/v1/health", get(health::health))
         .route("/v1/check", post(check::check))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
-        .with_state(state)
+        .with_state(state);
+    match cors {
+        Some(layer) => router.layer(layer),
+        None => router,
+    }
+}
+
+/// The CORS policy for the configured origins, or `None` to send no CORS
+/// headers at all. Browsers may then only call the API from its own origin.
+fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
+    if origins.is_empty() {
+        return None;
+    }
+    let allow_origin = if origins.iter().any(|o| o == "*") {
+        AllowOrigin::from(Any)
+    } else {
+        // Origins that are not valid header values are skipped.
+        let values: Vec<HeaderValue> = origins.iter().filter_map(|o| o.parse().ok()).collect();
+        AllowOrigin::list(values)
+    };
+    let layer = CorsLayer::new()
+        .allow_origin(allow_origin)
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers([axum::http::header::CONTENT_TYPE]);
+    Some(layer)
 }
 
 /// Answer requests that match no route with a JSON 404 instead of an
