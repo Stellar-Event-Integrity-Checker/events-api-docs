@@ -1,0 +1,6 @@
+# Issues here are for documentation. API changes are planned by maintainers.
+blank_issues_enabled: true
+contact_links:
+  - name: Bug in the checker itself (events-core)
+    url: https://github.com/Stellar-Event-Integrity-Checker/events-core/issues
+    about: Wrong findings, crashes or CLI problems belong in events-core.
