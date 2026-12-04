@@ -4,15 +4,18 @@
 //! |----------|-----------|---------------------------------|
 //! | `HOST`   | `0.0.0.0` | IP address to listen on         |
 //! | `PORT`   | `8080`    | TCP port to listen on           |
+//! | `REQUEST_TIMEOUT_SECS` | `60` | Longest a check may run before it is stopped |
 //! | `RPC_ALLOWLIST` | public testnet + mainnet RPCs (see [`DEFAULT_RPC_ALLOWLIST`]) | Comma-separated hosts `rpc_url` may point at |
 //!
 //! `0.0.0.0` means "every network interface", which is what a container
 //! needs. Use `127.0.0.1` to accept local connections only.
 
 use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
 
 const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: &str = "8080";
+const DEFAULT_REQUEST_TIMEOUT_SECS: &str = "60";
 
 /// Hosts of the publicly accessible Stellar RPC endpoints listed in the
 /// Stellar docs (developers.stellar.org, "RPC Providers"), testnet first.
@@ -33,6 +36,8 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     /// Hosts that `rpc_url` in a check request may point at.
     pub rpc_allowlist: Vec<String>,
+    /// How long one check may take before the client gets a 504.
+    pub request_timeout: Duration,
 }
 
 impl Config {
@@ -67,9 +72,21 @@ impl Config {
             return Err("RPC_ALLOWLIST is set but lists no hosts".to_string());
         }
 
+        let timeout_text = lookup("REQUEST_TIMEOUT_SECS")
+            .unwrap_or_else(|| DEFAULT_REQUEST_TIMEOUT_SECS.to_string());
+        let timeout_secs: u64 = match timeout_text.parse() {
+            Ok(secs) if secs > 0 => secs,
+            _ => {
+                return Err(format!(
+                    "REQUEST_TIMEOUT_SECS must be a whole number of seconds above 0, got '{timeout_text}'"
+                ))
+            }
+        };
+
         Ok(Config {
             bind_addr: SocketAddr::new(host, port),
             rpc_allowlist,
+            request_timeout: Duration::from_secs(timeout_secs),
         })
     }
 }
@@ -153,5 +170,21 @@ mod tests {
     fn empty_allowlist_is_an_error() {
         let error = Config::from_lookup(vars(&[("RPC_ALLOWLIST", " , ")])).unwrap_err();
         assert_eq!(error, "RPC_ALLOWLIST is set but lists no hosts");
+    }
+
+    #[test]
+    fn timeout_defaults_to_60_seconds_and_can_be_set() {
+        assert_eq!(
+            Config::from_lookup(vars(&[])).unwrap().request_timeout,
+            Duration::from_secs(60)
+        );
+        let config = Config::from_lookup(vars(&[("REQUEST_TIMEOUT_SECS", "15")])).unwrap();
+        assert_eq!(config.request_timeout, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn zero_or_bad_timeout_is_an_error() {
+        assert!(Config::from_lookup(vars(&[("REQUEST_TIMEOUT_SECS", "0")])).is_err());
+        assert!(Config::from_lookup(vars(&[("REQUEST_TIMEOUT_SECS", "soon")])).is_err());
     }
 }

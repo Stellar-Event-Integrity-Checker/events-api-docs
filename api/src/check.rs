@@ -86,14 +86,27 @@ pub async fn check(
 
     let client = RpcClient::new(&request.rpc_url)
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", e.to_string()))?;
-    let report = events_core::check(
+    // Stop the audit if it runs too long; the client gets a 504 instead of
+    // waiting forever on a slow RPC.
+    let audit = events_core::check(
         &client,
         &request.contract_id,
         request.from_ledger,
         request.to_ledger,
-    )
-    .await
-    .map_err(map_check_error)?;
+    );
+    let report = tokio::time::timeout(state.config.request_timeout, audit)
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "TIMEOUT",
+                format!(
+                    "the check took longer than {} seconds",
+                    state.config.request_timeout.as_secs_f32()
+                ),
+            )
+        })?
+        .map_err(map_check_error)?;
     Ok(Json(report))
 }
 

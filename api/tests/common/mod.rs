@@ -22,6 +22,11 @@ pub fn default_app() -> Router {
 pub fn app_with_fake_rpc(host_and_port: &str) -> Router {
     let mut config = Config::from_lookup(|_| None).unwrap();
     config.rpc_allowlist = vec![host_and_port.to_string()];
+    app_with_config(config)
+}
+
+/// Like [`app_with_fake_rpc`] but with a custom config (allowlist included).
+pub fn app_with_config(config: Config) -> Router {
     let mut state = AppState::new(config);
     state.require_https = false;
     app(state)

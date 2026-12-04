@@ -116,3 +116,28 @@ async fn range_outside_rpc_history_is_an_error() {
         .unwrap()
         .contains("outside this RPC's history"));
 }
+
+#[tokio::test]
+async fn slow_rpc_times_out_with_504() {
+    // A fake RPC that takes 5 seconds to answer, and a 1 second limit.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(5)))
+        .mount(&server)
+        .await;
+    let mut config = events_api::config::Config::from_lookup(|_| None).unwrap();
+    config.rpc_allowlist = vec![server.address().to_string()];
+    config.request_timeout = std::time::Duration::from_secs(1);
+    let body = json!({ "rpc_url": server.uri(), "contract_id": XLM_SAC, "from_ledger": 6074309, "to_ledger": 6074309 });
+
+    let (status, error) = common::post_json(
+        common::app_with_config(config),
+        "/v1/check",
+        &body.to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::GATEWAY_TIMEOUT);
+    assert_eq!(error["code"], "TIMEOUT");
+    assert_eq!(error["message"], "the check took longer than 1 seconds");
+}
