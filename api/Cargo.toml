@@ -1,0 +1,24 @@
+[package]
+name = "events-api"
+version = "0.1.0"
+edition = "2021"
+description = "HTTP API around events-core: audit Stellar/Soroban contract event completeness."
+license = "MIT"
+publish = false
+
+[dependencies]
+# Web framework (routing, JSON extraction, responses).
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Async runtime. "signal" lets the server shut down cleanly on Ctrl-C / SIGTERM.
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+# Structured logs.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+# Read response bodies in tests.
+http-body-util = "0.1"
+# `oneshot` sends one request to the router without opening a real socket.
+tower = { version = "0.5", features = ["util"] }
