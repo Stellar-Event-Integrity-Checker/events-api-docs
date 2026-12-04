@@ -3,12 +3,11 @@
 mod common;
 
 use axum::http::StatusCode;
-use events_api::app;
 use serde_json::json;
 
 #[tokio::test]
 async fn unknown_route_returns_structured_404() {
-    let (status, body) = common::send(app(), "GET", "/v1/does-not-exist").await;
+    let (status, body) = common::send(common::default_app(), "GET", "/v1/does-not-exist").await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
@@ -19,7 +18,7 @@ async fn unknown_route_returns_structured_404() {
 
 #[tokio::test]
 async fn wrong_method_returns_structured_405() {
-    let (status, body) = common::send(app(), "POST", "/v1/health").await;
+    let (status, body) = common::send(common::default_app(), "POST", "/v1/health").await;
 
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(

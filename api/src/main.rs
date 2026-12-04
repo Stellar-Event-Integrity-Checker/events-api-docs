@@ -3,8 +3,8 @@
 //! All routes live in the library (`lib.rs`); this file only wires the
 //! process together, so there is very little here that can go wrong.
 
-use events_api::app;
 use events_api::config::Config;
+use events_api::{app, AppState};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -32,7 +32,7 @@ async fn main() {
     tracing::info!("events-api listening on {}", config.bind_addr);
 
     // Serve until Ctrl-C or SIGTERM. In-flight requests are allowed to finish.
-    let served = axum::serve(listener, app())
+    let served = axum::serve(listener, app(AppState::new(config)))
         .with_graceful_shutdown(shutdown_signal())
         .await;
     if let Err(error) = served {
