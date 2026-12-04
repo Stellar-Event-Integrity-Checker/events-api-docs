@@ -48,3 +48,15 @@ jobs:
           docker logs api
           exit 1
 
+  docs-links:
+    name: Docs links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Offline mode: checks links between our own files (no network calls),
+      # so a contributor's PR never fails because an external site is down.
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --no-progress --include-fragments './**/*.md'
+          fail: true
+
