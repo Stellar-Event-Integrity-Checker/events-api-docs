@@ -1,0 +1,8 @@
+# The API, its build and CI are maintainer-only (see CONTRIBUTING.md).
+# Pull requests touching these paths need a maintainer's review.
+/api/        @chrizand9-code
+/Dockerfile  @chrizand9-code
+/.github/    @chrizand9-code
+
+# docs/ is open to contributors; any maintainer may review.
+/docs/       @chrizand9-code
