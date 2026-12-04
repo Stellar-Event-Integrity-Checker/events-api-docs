@@ -19,16 +19,22 @@ pub mod health;
 pub mod ratelimit;
 pub mod validate;
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use axum::http::{HeaderValue, Method, Uri};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
+use axum::{RequestExt, Router};
 
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
 use crate::config::Config;
 use crate::error::ApiError;
+use crate::ratelimit::RateLimiter;
 
 /// Data every request handler can read.
 #[derive(Debug, Clone)]
@@ -38,14 +44,18 @@ pub struct AppState {
     /// Whether `rpc_url` must use https. Always true in the real server;
     /// tests turn it off to talk to a local fake RPC over plain http.
     pub require_https: bool,
+    /// Per-IP request counts for `POST /v1/check`.
+    pub limiter: Arc<RateLimiter>,
 }
 
 impl AppState {
     /// State for the real server.
     pub fn new(config: Config) -> Self {
+        let limiter = RateLimiter::new(config.rate_limit_per_minute, Duration::from_secs(60));
         AppState {
             config: Arc::new(config),
             require_https: true,
+            limiter: Arc::new(limiter),
         }
     }
 }
@@ -55,13 +65,48 @@ pub fn app(state: AppState) -> Router {
     let cors = cors_layer(&state.config.cors_allowed_origins);
     let router = Router::new()
         .route("/v1/health", get(health::health))
-        .route("/v1/check", post(check::check))
+        // Only the expensive endpoint is rate limited; health checks are not.
+        .route(
+            "/v1/check",
+            post(check::check)
+                .route_layer(middleware::from_fn_with_state(state.clone(), rate_limit)),
+        )
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state);
     match cors {
         Some(layer) => router.layer(layer),
         None => router,
+    }
+}
+
+/// Middleware: refuse the request with a 429 if its client IP is over the limit.
+///
+/// The IP comes from the TCP connection (`main.rs` serves with connect
+/// info). Behind a reverse proxy every request would share the proxy's IP;
+/// see the README before deploying that way.
+async fn rate_limit(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    let ip = match request.extract_parts::<ConnectInfo<SocketAddr>>().await {
+        Ok(ConnectInfo(addr)) => addr.ip(),
+        // No connection info (only in tests that build requests by hand):
+        // all such requests share one bucket.
+        Err(_) => IpAddr::from([0, 0, 0, 0]),
+    };
+    match state.limiter.check(ip, Instant::now()) {
+        Ok(()) => next.run(request).await,
+        Err(wait) => {
+            let seconds = wait.as_secs().max(1);
+            let error = ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "RATE_LIMITED",
+                format!("too many requests from {ip}; try again in {seconds} seconds"),
+            );
+            let mut response = error.into_response();
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+            response
+        }
     }
 }
 
@@ -81,7 +126,7 @@ fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
     let layer = CorsLayer::new()
         .allow_origin(allow_origin)
         .allow_methods([Method::GET, Method::POST])
-        .allow_headers([axum::http::header::CONTENT_TYPE]);
+        .allow_headers([header::CONTENT_TYPE]);
     Some(layer)
 }
 

@@ -6,6 +6,7 @@
 //! | `PORT`   | `8080`    | TCP port to listen on           |
 //! | `REQUEST_TIMEOUT_SECS` | `60` | Longest a check may run before it is stopped |
 //! | `CORS_ALLOWED_ORIGINS` | none | Comma-separated origins allowed to call the API from a browser, or `*` |
+//! | `RATE_LIMIT_PER_MINUTE` | `30` | `POST /v1/check` requests allowed per client IP per minute |
 //! | `RPC_ALLOWLIST` | public testnet + mainnet RPCs (see [`DEFAULT_RPC_ALLOWLIST`]) | Comma-separated hosts `rpc_url` may point at |
 //!
 //! `0.0.0.0` means "every network interface", which is what a container
@@ -17,6 +18,7 @@ use std::time::Duration;
 const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: &str = "8080";
 const DEFAULT_REQUEST_TIMEOUT_SECS: &str = "60";
+const DEFAULT_RATE_LIMIT_PER_MINUTE: &str = "30";
 
 /// Hosts of the publicly accessible Stellar RPC endpoints listed in the
 /// Stellar docs (developers.stellar.org, "RPC Providers"), testnet first.
@@ -43,6 +45,8 @@ pub struct Config {
     /// means no CORS headers: only same-origin pages and non-browser
     /// clients can use the API. `["*"]` allows every origin.
     pub cors_allowed_origins: Vec<String>,
+    /// `POST /v1/check` requests each client IP may make per minute.
+    pub rate_limit_per_minute: u32,
 }
 
 impl Config {
@@ -88,6 +92,17 @@ impl Config {
             }
         };
 
+        let rate_text = lookup("RATE_LIMIT_PER_MINUTE")
+            .unwrap_or_else(|| DEFAULT_RATE_LIMIT_PER_MINUTE.to_string());
+        let rate_limit_per_minute: u32 = match rate_text.parse() {
+            Ok(rate) if rate > 0 => rate,
+            _ => {
+                return Err(format!(
+                    "RATE_LIMIT_PER_MINUTE must be a whole number above 0, got '{rate_text}'"
+                ))
+            }
+        };
+
         Ok(Config {
             bind_addr: SocketAddr::new(host, port),
             rpc_allowlist,
@@ -95,6 +110,7 @@ impl Config {
             cors_allowed_origins: lookup("CORS_ALLOWED_ORIGINS")
                 .map(|text| split_list(&text))
                 .unwrap_or_default(),
+            rate_limit_per_minute,
         })
     }
 }
@@ -211,5 +227,18 @@ mod tests {
             config.cors_allowed_origins,
             vec!["https://events-web.example", "http://localhost:5173"]
         );
+    }
+
+    #[test]
+    fn rate_limit_defaults_to_30_and_rejects_zero() {
+        assert_eq!(
+            Config::from_lookup(vars(&[]))
+                .unwrap()
+                .rate_limit_per_minute,
+            30
+        );
+        let config = Config::from_lookup(vars(&[("RATE_LIMIT_PER_MINUTE", "5")])).unwrap();
+        assert_eq!(config.rate_limit_per_minute, 5);
+        assert!(Config::from_lookup(vars(&[("RATE_LIMIT_PER_MINUTE", "0")])).is_err());
     }
 }

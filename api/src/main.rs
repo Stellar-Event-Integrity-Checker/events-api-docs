@@ -3,6 +3,8 @@
 //! All routes live in the library (`lib.rs`); this file only wires the
 //! process together, so there is very little here that can go wrong.
 
+use std::net::SocketAddr;
+
 use events_api::config::Config;
 use events_api::{app, AppState};
 use tokio::net::TcpListener;
@@ -32,9 +34,13 @@ async fn main() {
     tracing::info!("events-api listening on {}", config.bind_addr);
 
     // Serve until Ctrl-C or SIGTERM. In-flight requests are allowed to finish.
-    let served = axum::serve(listener, app(AppState::new(config)))
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
+    let served = axum::serve(
+        listener,
+        // Connect info gives handlers the client's IP (for rate limiting).
+        app(AppState::new(config)).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
     if let Err(error) = served {
         eprintln!("server error: {error}");
         std::process::exit(1);
