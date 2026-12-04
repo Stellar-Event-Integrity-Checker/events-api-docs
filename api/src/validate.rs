@@ -3,6 +3,8 @@
 //! Each check returns `Ok(())` or a 400 `VALIDATION_ERROR` whose message
 //! names the field and says what is wrong, so API users can fix it.
 
+use url::Url;
+
 use crate::error::ApiError;
 
 /// Length of a Stellar StrKey (contract IDs included).
@@ -65,6 +67,43 @@ pub fn validate_range(from_ledger: u32, to_ledger: u32) -> Result<(), ApiError> 
     Ok(())
 }
 
+/// The RPC URL must parse, use `https` (unless `require_https` is false,
+/// which only tests do, to talk to a local fake server) and point at a host
+/// on the allowlist.
+///
+/// Allowlist entries are host names, optionally with a port
+/// (`soroban-testnet.stellar.org`, `127.0.0.1:8000`). Without an allowlist
+/// anyone could make this service send requests to any server, including
+/// internal ones (server-side request forgery).
+pub fn validate_rpc_url(
+    rpc_url: &str,
+    allowlist: &[String],
+    require_https: bool,
+) -> Result<(), ApiError> {
+    let url = Url::parse(rpc_url)
+        .map_err(|_| invalid(format!("rpc_url is not a valid URL: '{rpc_url}'")))?;
+    if require_https && url.scheme() != "https" {
+        return Err(invalid(format!(
+            "rpc_url must use https, got '{}'",
+            url.scheme()
+        )));
+    }
+    let host = url.host_str().unwrap_or_default();
+    let host_and_port = match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    };
+    if !allowlist
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(&host_and_port))
+    {
+        return Err(invalid(format!(
+            "rpc_url host '{host_and_port}' is not on this server's allowlist"
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +160,63 @@ mod tests {
             .message
             .contains("must not be greater"));
         assert!(validate_range(0, 100).is_err());
+    }
+
+    fn allowlist() -> Vec<String> {
+        vec![
+            "soroban-testnet.stellar.org".to_string(),
+            "127.0.0.1:8000".to_string(),
+        ]
+    }
+
+    #[test]
+    fn allowlisted_https_url_is_valid() {
+        assert_eq!(
+            validate_rpc_url("https://soroban-testnet.stellar.org", &allowlist(), true),
+            Ok(())
+        );
+        assert_eq!(
+            validate_rpc_url("https://SOROBAN-TESTNET.stellar.org/", &allowlist(), true),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn plain_http_is_rejected() {
+        let error =
+            validate_rpc_url("http://soroban-testnet.stellar.org", &allowlist(), true).unwrap_err();
+        assert_eq!(error.message, "rpc_url must use https, got 'http'");
+    }
+
+    #[test]
+    fn host_not_on_allowlist_is_rejected() {
+        let error = validate_rpc_url("https://evil.example.com", &allowlist(), true).unwrap_err();
+        assert!(error
+            .message
+            .contains("'evil.example.com' is not on this server's allowlist"));
+        // Same host but a port that is not allowed.
+        assert!(validate_rpc_url(
+            "https://soroban-testnet.stellar.org:8443",
+            &allowlist(),
+            true
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn garbage_url_is_rejected() {
+        assert!(validate_rpc_url("not a url", &allowlist(), true)
+            .unwrap_err()
+            .message
+            .contains("not a valid URL"));
+    }
+
+    #[test]
+    fn http_is_allowed_only_when_https_is_not_required() {
+        assert_eq!(
+            validate_rpc_url("http://127.0.0.1:8000", &allowlist(), false),
+            Ok(())
+        );
+        assert!(validate_rpc_url("http://127.0.0.1:8000", &allowlist(), true).is_err());
     }
 }

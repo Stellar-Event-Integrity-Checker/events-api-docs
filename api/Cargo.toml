@@ -19,6 +19,8 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal
 # Structured logs.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# URL parsing for the RPC allowlist check.
+url = "2"
 
 [dev-dependencies]
 # Read response bodies in tests.
