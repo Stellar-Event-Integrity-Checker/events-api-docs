@@ -4,6 +4,7 @@
 //! |----------|-----------|---------------------------------|
 //! | `HOST`   | `0.0.0.0` | IP address to listen on         |
 //! | `PORT`   | `8080`    | TCP port to listen on           |
+//! | `RPC_ALLOWLIST` | public testnet + mainnet RPCs (see [`DEFAULT_RPC_ALLOWLIST`]) | Comma-separated hosts `rpc_url` may point at |
 //!
 //! `0.0.0.0` means "every network interface", which is what a container
 //! needs. Use `127.0.0.1` to accept local connections only.
@@ -13,11 +14,25 @@ use std::net::{IpAddr, SocketAddr};
 const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: &str = "8080";
 
+/// Hosts of the publicly accessible Stellar RPC endpoints listed in the
+/// Stellar docs (developers.stellar.org, "RPC Providers"), testnet first.
+pub const DEFAULT_RPC_ALLOWLIST: &[&str] = &[
+    "soroban-testnet.stellar.org",
+    "soroban-rpc.testnet.stellar.gateway.fm",
+    "stellar-soroban-testnet-public.nodies.app",
+    "soroban-rpc.mainnet.stellar.gateway.fm",
+    "mainnet.sorobanrpc.com",
+    "stellar-soroban-public.nodies.app",
+    "rpc.lightsail.network",
+];
+
 /// Everything the server needs to start.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// Address and port the HTTP server listens on.
     pub bind_addr: SocketAddr,
+    /// Hosts that `rpc_url` in a check request may point at.
+    pub rpc_allowlist: Vec<String>,
 }
 
 impl Config {
@@ -41,10 +56,30 @@ impl Config {
             .parse()
             .map_err(|_| format!("PORT must be a number from 0 to 65535, got '{port_text}'"))?;
 
+        let rpc_allowlist = match lookup("RPC_ALLOWLIST") {
+            Some(text) => split_list(&text),
+            None => DEFAULT_RPC_ALLOWLIST
+                .iter()
+                .map(|h| h.to_string())
+                .collect(),
+        };
+        if rpc_allowlist.is_empty() {
+            return Err("RPC_ALLOWLIST is set but lists no hosts".to_string());
+        }
+
         Ok(Config {
             bind_addr: SocketAddr::new(host, port),
+            rpc_allowlist,
         })
     }
+}
+
+/// Split "a, b,,c" into ["a", "b", "c"]: trims spaces, drops empty items.
+fn split_list(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
 }
 
 #[cfg(test)]
@@ -88,5 +123,35 @@ mod tests {
     fn bad_host_is_a_clear_error() {
         let error = Config::from_lookup(vars(&[("HOST", "localhost")])).unwrap_err();
         assert_eq!(error, "HOST must be an IP address, got 'localhost'");
+    }
+
+    #[test]
+    fn default_allowlist_has_testnet_and_mainnet() {
+        let config = Config::from_lookup(vars(&[])).unwrap();
+        assert!(config
+            .rpc_allowlist
+            .contains(&"soroban-testnet.stellar.org".to_string()));
+        assert!(config
+            .rpc_allowlist
+            .contains(&"mainnet.sorobanrpc.com".to_string()));
+    }
+
+    #[test]
+    fn allowlist_can_be_replaced() {
+        let config = Config::from_lookup(vars(&[(
+            "RPC_ALLOWLIST",
+            " rpc.example.org , localhost:8000,",
+        )]))
+        .unwrap();
+        assert_eq!(
+            config.rpc_allowlist,
+            vec!["rpc.example.org", "localhost:8000"]
+        );
+    }
+
+    #[test]
+    fn empty_allowlist_is_an_error() {
+        let error = Config::from_lookup(vars(&[("RPC_ALLOWLIST", " , ")])).unwrap_err();
+        assert_eq!(error, "RPC_ALLOWLIST is set but lists no hosts");
     }
 }
