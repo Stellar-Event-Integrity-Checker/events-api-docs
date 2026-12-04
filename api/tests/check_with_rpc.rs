@@ -109,8 +109,8 @@ async fn range_outside_rpc_history_is_an_error() {
 
     let (status, body) = check(&server, 10, 20).await;
 
-    assert_eq!(status, StatusCode::BAD_GATEWAY);
-    assert_eq!(body["code"], "RPC_ERROR");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["code"], "OUT_OF_RETENTION");
     assert!(body["message"]
         .as_str()
         .unwrap()
