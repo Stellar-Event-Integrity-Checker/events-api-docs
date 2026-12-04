@@ -40,6 +40,31 @@ pub fn validate_contract_id(contract_id: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Largest number of ledgers one request may check. Each ledger means
+/// fetching and decoding all of its transactions, so this bounds the work
+/// (and the RPC traffic) a single request can cause.
+pub const MAX_LEDGER_RANGE: u32 = 5000;
+
+/// The range `from_ledger..=to_ledger` must be valid and at most
+/// [`MAX_LEDGER_RANGE`] ledgers long.
+pub fn validate_range(from_ledger: u32, to_ledger: u32) -> Result<(), ApiError> {
+    if from_ledger == 0 {
+        return Err(invalid("from_ledger must be at least 1".to_string()));
+    }
+    if from_ledger > to_ledger {
+        return Err(invalid(format!(
+            "from_ledger ({from_ledger}) must not be greater than to_ledger ({to_ledger})"
+        )));
+    }
+    let ledger_count = to_ledger - from_ledger + 1;
+    if ledger_count > MAX_LEDGER_RANGE {
+        return Err(invalid(format!(
+            "the range covers {ledger_count} ledgers; the maximum is {MAX_LEDGER_RANGE}"
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,5 +97,29 @@ mod tests {
         assert!(validate_contract_id(&lower).is_err());
         let with_one = REAL_CONTRACT.replacen('B', "1", 1);
         assert!(validate_contract_id(&with_one).is_err());
+    }
+
+    #[test]
+    fn ranges_up_to_the_limit_are_valid() {
+        assert_eq!(validate_range(100, 100), Ok(()));
+        assert_eq!(validate_range(1, MAX_LEDGER_RANGE), Ok(()));
+    }
+
+    #[test]
+    fn too_long_range_is_rejected() {
+        let error = validate_range(1, MAX_LEDGER_RANGE + 1).unwrap_err();
+        assert_eq!(
+            error.message,
+            "the range covers 5001 ledgers; the maximum is 5000"
+        );
+    }
+
+    #[test]
+    fn backwards_or_zero_range_is_rejected() {
+        assert!(validate_range(200, 100)
+            .unwrap_err()
+            .message
+            .contains("must not be greater"));
+        assert!(validate_range(0, 100).is_err());
     }
 }
