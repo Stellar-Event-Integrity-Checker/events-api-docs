@@ -9,9 +9,18 @@
 
 pub mod error;
 
+use axum::http::{Method, Uri};
 use axum::Router;
+
+use crate::error::ApiError;
 
 /// Build the application router with every route the service offers.
 pub fn app() -> Router {
-    Router::new()
+    Router::new().fallback(not_found)
+}
+
+/// Answer requests that match no route with a JSON 404 instead of an
+/// empty body, so clients always get the same error shape.
+async fn not_found(method: Method, uri: Uri) -> ApiError {
+    ApiError::not_found(format!("no route for {method} {}", uri.path()))
 }
