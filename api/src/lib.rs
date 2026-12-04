@@ -8,10 +8,12 @@
 //! - [`config`]: settings read from environment variables.
 //! - [`error`]: the `{code, message}` JSON error returned by every endpoint.
 //! - [`health`]: `GET /v1/health`.
+//! - [`validate`]: checks on request fields.
 
 pub mod config;
 pub mod error;
 pub mod health;
+pub mod validate;
 
 use axum::http::{Method, Uri};
 use axum::routing::get;
