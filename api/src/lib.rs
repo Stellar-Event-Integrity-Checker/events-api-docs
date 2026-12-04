@@ -9,12 +9,14 @@
 //! - [`config`]: settings read from environment variables.
 //! - [`error`]: the `{code, message}` JSON error returned by every endpoint.
 //! - [`health`]: `GET /v1/health`.
+//! - [`ratelimit`]: per-IP request limits.
 //! - [`validate`]: checks on request fields.
 
 pub mod check;
 pub mod config;
 pub mod error;
 pub mod health;
+pub mod ratelimit;
 pub mod validate;
 
 use std::sync::Arc;
