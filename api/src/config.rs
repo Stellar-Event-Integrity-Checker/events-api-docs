@@ -1,0 +1,92 @@
+//! Service configuration, read from environment variables.
+//!
+//! | Variable | Default   | Meaning                         |
+//! |----------|-----------|---------------------------------|
+//! | `HOST`   | `0.0.0.0` | IP address to listen on         |
+//! | `PORT`   | `8080`    | TCP port to listen on           |
+//!
+//! `0.0.0.0` means "every network interface", which is what a container
+//! needs. Use `127.0.0.1` to accept local connections only.
+
+use std::net::{IpAddr, SocketAddr};
+
+const DEFAULT_HOST: &str = "0.0.0.0";
+const DEFAULT_PORT: &str = "8080";
+
+/// Everything the server needs to start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    /// Address and port the HTTP server listens on.
+    pub bind_addr: SocketAddr,
+}
+
+impl Config {
+    /// Read the configuration from the real process environment.
+    pub fn from_env() -> Result<Config, String> {
+        Config::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Build the configuration from any "look up a variable" function.
+    ///
+    /// The server passes the real environment; tests pass a small closure,
+    /// so they never have to change global environment variables.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
+        let host_text = lookup("HOST").unwrap_or_else(|| DEFAULT_HOST.to_string());
+        let port_text = lookup("PORT").unwrap_or_else(|| DEFAULT_PORT.to_string());
+
+        let host: IpAddr = host_text
+            .parse()
+            .map_err(|_| format!("HOST must be an IP address, got '{host_text}'"))?;
+        let port: u16 = port_text
+            .parse()
+            .map_err(|_| format!("PORT must be a number from 0 to 65535, got '{port_text}'"))?;
+
+        Ok(Config {
+            bind_addr: SocketAddr::new(host, port),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lookup function that knows only the given (name, value) pairs.
+    fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let pairs: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.clone())
+        }
+    }
+
+    #[test]
+    fn defaults_listen_on_all_interfaces_port_8080() {
+        let config = Config::from_lookup(vars(&[])).unwrap();
+        assert_eq!(config.bind_addr, "0.0.0.0:8080".parse().unwrap());
+    }
+
+    #[test]
+    fn host_and_port_can_be_set() {
+        let config = Config::from_lookup(vars(&[("HOST", "127.0.0.1"), ("PORT", "3000")])).unwrap();
+        assert_eq!(config.bind_addr, "127.0.0.1:3000".parse().unwrap());
+    }
+
+    #[test]
+    fn bad_port_is_a_clear_error() {
+        let error = Config::from_lookup(vars(&[("PORT", "eighty")])).unwrap_err();
+        assert_eq!(error, "PORT must be a number from 0 to 65535, got 'eighty'");
+        assert!(Config::from_lookup(vars(&[("PORT", "70000")])).is_err());
+    }
+
+    #[test]
+    fn bad_host_is_a_clear_error() {
+        let error = Config::from_lookup(vars(&[("HOST", "localhost")])).unwrap_err();
+        assert_eq!(error, "HOST must be an IP address, got 'localhost'");
+    }
+}

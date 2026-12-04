@@ -5,9 +5,11 @@
 //! server uses and send requests to it without opening a network port.
 //!
 //! Modules:
+//! - [`config`]: settings read from environment variables.
 //! - [`error`]: the `{code, message}` JSON error returned by every endpoint.
 //! - [`health`]: `GET /v1/health`.
 
+pub mod config;
 pub mod error;
 pub mod health;
 
