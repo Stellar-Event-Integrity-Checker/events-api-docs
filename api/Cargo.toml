@@ -7,6 +7,9 @@ license = "MIT"
 publish = false
 
 [dependencies]
+# The audit engine. CI and Docker build it from GitHub; for local development
+# copy .cargo/config.toml.example to .cargo/config.toml to use ../../event.
+events-core = { git = "https://github.com/Stellar-Event-Integrity-Checker/events-core", branch = "main" }
 # Web framework (routing, JSON extraction, responses).
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }

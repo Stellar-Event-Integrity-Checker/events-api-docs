@@ -1,0 +1,9 @@
+# Local development: build events-core from a checkout next to this repo
+# instead of fetching it from GitHub.
+#
+#   cp .cargo/config.toml.example .cargo/config.toml
+#
+# Adjust the path if your events-core checkout lives somewhere else.
+# .cargo/config.toml is git-ignored, so this never affects CI or Docker.
+[patch."https://github.com/Stellar-Event-Integrity-Checker/events-core"]
+events-core = { path = "../../event" }
