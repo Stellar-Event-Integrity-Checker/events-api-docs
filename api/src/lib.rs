@@ -6,17 +6,22 @@
 //!
 //! Modules:
 //! - [`error`]: the `{code, message}` JSON error returned by every endpoint.
+//! - [`health`]: `GET /v1/health`.
 
 pub mod error;
+pub mod health;
 
 use axum::http::{Method, Uri};
+use axum::routing::get;
 use axum::Router;
 
 use crate::error::ApiError;
 
 /// Build the application router with every route the service offers.
 pub fn app() -> Router {
-    Router::new().fallback(not_found)
+    Router::new()
+        .route("/v1/health", get(health::health))
+        .fallback(not_found)
 }
 
 /// Answer requests that match no route with a JSON 404 instead of an
